@@ -1,6 +1,6 @@
 import hashlib
 import os
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -313,7 +313,7 @@ class FakeS3(BaseHandler, AsyncBaseHandler):
         return S3Storage(**self.storage_options(**overrides))
 
     @contextmanager
-    def installed(self) -> Iterator[Self]:
+    def installed(self) -> Generator[Self]:
         """Route every S3 request in the block to this service, whatever built the storage that makes it.
 
         Patches the client's transport, so it also covers storages Django built from the STORAGES setting,
@@ -667,7 +667,7 @@ def mock_s3(
     bucket: str = DEFAULT_BUCKET,
     region: str = DEFAULT_REGION,
     force_path_style: bool | None = None,
-) -> Iterator[FakeS3]:
+) -> Generator[FakeS3]:
     """Route every S3 request made in the block to a fresh in-memory service, and yield it.
 
         with mock_s3() as s3:
