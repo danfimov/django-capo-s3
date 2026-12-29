@@ -34,7 +34,8 @@ def read_body(request: Request) -> bytes:
     """Return a request's body as bytes, draining a streaming body and caching the result on the request.
 
     A streaming upload arrives as an iterator that can be consumed only once, so the bytes are put back on the
-    request in its place: matchers and repeated assertions then see the same body the service was handed.
+    request in its place: matchers and repeated assertions then see the same body the service was handed. The
+    checksum framing the client streams uploads in is taken off, so they compare against what was saved.
     """
     body = request.body
     if body is None:
@@ -44,7 +45,7 @@ def read_body(request: Request) -> bytes:
     if not isinstance(body, Iterator):
         msg = f"Cannot read an async request body synchronously: {type(body).__name__}"
         raise TypeError(msg)
-    data = b"".join(body)
+    data = _unframe(request, b"".join(body))
     request.body = data
     return data
 
@@ -53,10 +54,27 @@ async def aread_body(request: Request) -> bytes:
     """Return an async request's body as bytes, draining and caching it the way read_body does."""
     body = request.body
     if isinstance(body, AsyncIterator):
-        data = b"".join([chunk async for chunk in body])
+        data = _unframe(request, b"".join([chunk async for chunk in body]))
         request.body = data
         return data
     return read_body(request)
+
+
+def _unframe(request: Request, data: bytes) -> bytes:
+    """Take a streamed body out of its aws-chunked framing, as S3 does before it stores an object."""
+    if "aws-chunked" not in request.headers.get("content-encoding", ""):
+        return data
+    content = bytearray()
+    position = 0
+    while True:
+        # Each chunk is "<hex size>[;extensions]\r\n<data>\r\n". A zero size ends the body: the trailer follows.
+        line_end = data.index(b"\r\n", position)
+        size = int(data[position:line_end].partition(b";")[0], 16)
+        if size == 0:
+            return bytes(content)
+        start = line_end + 2
+        content += data[start : start + size]
+        position = start + size + 2
 
 
 @dataclass(frozen=True)

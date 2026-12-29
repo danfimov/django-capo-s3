@@ -95,15 +95,15 @@ wheels = [
 
 [[package]]
 name = "capo-s3"
-version = "0.33.0"
+version = "0.40.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
     { name = "zapros" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b0/49/59ebb81b8cd827528121a4c44da1cdffb182c733f6317de3772240404ea8/capo_s3-0.33.0.tar.gz", hash = "sha256:b28e55fc31cc4ba231c4e258fc2dbd43f6004c2926c72701aaefa20481498813", size = 672859, upload-time = "2026-11-21T21:54:44.573Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/99/b0/39dbd5d5ce20aa003239de23d09efde5b827d79fe00882f8858d1d0e9f87/capo_s3-0.40.0.tar.gz", hash = "sha256:dedea6cff48f79af38f24091a43cd4f6fb7e8990200d10932cbbe15a3305ad23", size = 731370, upload-time = "2026-12-23T23:08:27.513Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/bd/81/b1396b50ddf832882aecb12f29f5a1f19453ee13e3bf5f1c2f5687b67ed6/capo_s3-0.33.0-py3-none-any.whl", hash = "sha256:4b83a05af34d0ed24c1118393170bc18597d588c77ae240adce7a36e559147a6", size = 1243155, upload-time = "2026-11-21T21:54:42.588Z" },
+    { url = "https://files.pythonhosted.org/packages/d6/17/76454312fadfdfd3deba09ad26acc6ccc89bd9f628145b659036915d2729/capo_s3-0.40.0-py3-none-any.whl", hash = "sha256:c6e22ac361b22ddac6c4a311d7cff1aeaedafbaa4fda1a1a119dc5066d62440c", size = 1319748, upload-time = "2026-12-23T23:08:26.312Z" },
 ]
 
 [[package]]
@@ -366,7 +366,7 @@ types = [
 
 [package.metadata]
 requires-dist = [
-    { name = "capo-s3", specifier = ">=0.33.0" },
+    { name = "capo-s3", specifier = ">=0.40.0" },
     { name = "cryptography", specifier = ">=50.0.2" },
     { name = "django", specifier = ">=5.2" },
     { name = "typing-extensions", specifier = ">=4.16" },
@@ -1316,16 +1316,16 @@ wheels = [
 
 [[package]]
 name = "zapros"
-version = "0.27.0"
+version = "0.30.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "h11" },
     { name = "pywhatwgurl" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8b/00/27fb5910b0f7906b4ab8f1c4ad6053f9ab943e3b614cbca3925236468a68/zapros-0.27.0.tar.gz", hash = "sha256:4c3eff76c088e9c04895d23272f0b3d1e4a0423a4d70cdba1f55f490a8d7861f", size = 1012035, upload-time = "2026-11-10T18:38:00.871Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fe/19/0ded1f0a3cddca5dd0ff8345ed3f5aa44745e3eb9389c368271654d0ef21/zapros-0.30.0.tar.gz", hash = "sha256:f787c024c4a5b81eb0ebc05552bdd12fcaae284c84f7c98d2495a55477ce3b97", size = 1019133, upload-time = "2026-12-23T21:36:15.002Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3c/f0/9f6ad77fab74ccad5ef1354ae81e1b8042746b3b63e7684d86467483c5ce/zapros-0.27.0-py3-none-any.whl", hash = "sha256:0f778de8b1d3a39c8ffa8c5e03057d1fdb2b45da144565e90fe953c70c92c133", size = 134510, upload-time = "2026-11-10T18:37:59.112Z" },
+    { url = "https://files.pythonhosted.org/packages/c8/57/a8ed107607c812aa16ad5fda0ff36030a42e69eb90bdbacac09d2ffcf8b5/zapros-0.30.0-py3-none-any.whl", hash = "sha256:da7ac8fcac6e3257b2335bc1053f01314e213872b4190db8569b2fe6a971a051", size = 136015, upload-time = "2026-12-23T21:36:13.732Z" },
 ]
 
 [package.optional-dependencies]
