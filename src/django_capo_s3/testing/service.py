@@ -17,10 +17,13 @@ from capo_s3.types import (
     complete_multipart_upload_output,
     create_multipart_upload_output,
     delete_objects_output,
+    get_object_tagging_output,
     list_objects_v2_output,
 )
 from capo_s3.types.copy_object_output import CopyObjectOutput
 from capo_s3.types.copy_object_output import serialize_xml as serialize_copy_object_output
+from capo_s3.types.copy_part_result import CopyPartResult
+from capo_s3.types.copy_part_result import serialize_xml as serialize_copy_part_result
 from capo_s3.types.object import Object
 from typing_extensions import override
 from zapros import AsyncBaseHandler, AsyncStdNetworkHandler, BaseHandler, Request, Response, StdNetworkHandler
@@ -181,6 +184,8 @@ class FakeS3(BaseHandler, AsyncBaseHandler):
             "CopyObject": self._copy_object,
             "CreateMultipartUpload": self._create_multipart_upload,
             "UploadPart": self._upload_part,
+            "UploadPartCopy": self._upload_part_copy,
+            "GetObjectTagging": self._get_object_tagging,
             "CompleteMultipartUpload": self._complete_multipart_upload,
             "AbortMultipartUpload": self._abort_multipart_upload,
             "CreateBucket": self._create_bucket,
@@ -558,22 +563,60 @@ class FakeS3(BaseHandler, AsyncBaseHandler):
         }
 
     def _copy_object(self, call: S3Call) -> Response:
-        source = unquote(call.headers.get("x-amz-copy-source", "")).lstrip("/")
-        bucket, _, key = source.partition("/")
-        stored = self.objects.get((bucket, key))
+        stored = self._copy_source(call)
         if stored is None:
             return self._no_such_key(call)
-        copied = StoredObject(
-            data=stored.data,
-            content_type=call.headers.get("content-type") or stored.content_type,
-            content_encoding=call.headers.get("content-encoding") or stored.content_encoding,
-            headers=_object_headers(call.headers) or dict(stored.headers),
-        )
+        requested = {name: value for name, value in _object_headers(call.headers).items() if "x-amz-copy-" not in name}
+        if requested.pop("x-amz-metadata-directive", "COPY") == "REPLACE":
+            copied = StoredObject(
+                data=stored.data,
+                content_type=call.headers.get("content-type"),
+                content_encoding=call.headers.get("content-encoding"),
+                headers=requested,
+            )
+        else:
+            # The description comes from the source and what the request says about it is ignored, while the ACL,
+            # storage class and encryption are never carried over.
+            copied = StoredObject(
+                data=stored.data,
+                content_type=stored.content_type,
+                content_encoding=stored.content_encoding,
+                headers={name: value for name, value in requested.items() if not _is_description(name)}
+                | {name: value for name, value in stored.headers.items() if _is_description(name)},
+            )
         self.objects[(call.bucket, call.key)] = copied
         output: CopyObjectOutput = {
             "copy_object_result": {"e_tag": f'"{copied.etag}"', "last_modified": copied.last_modified}
         }
         return xml_response(serialize_copy_object_output, output, "CopyObjectResult")
+
+    def _copy_source(self, call: S3Call) -> StoredObject | None:
+        source = unquote(call.headers.get("x-amz-copy-source", "")).lstrip("/")
+        bucket, _, key = source.partition("/")
+        return self.objects.get((bucket, key))
+
+    def _upload_part_copy(self, call: S3Call) -> Response:
+        upload = self._uploads.get(call.params.get("uploadId", ""))
+        if upload is None:
+            return self._no_such_upload()
+        stored = self._copy_source(call)
+        if stored is None:
+            return self._no_such_key(call)
+        first, _, last = call.headers.get("x-amz-copy-source-range", "").removeprefix("bytes=").partition("-")
+        part = stored.data[int(first) : int(last) + 1] if first else stored.data
+        upload.parts[int(call.params["partNumber"])] = part
+        output: CopyPartResult = {"e_tag": f'"{_md5(part)}"', "last_modified": stored.last_modified}
+        return xml_response(serialize_copy_part_result, output, "CopyPartResult")
+
+    def _get_object_tagging(self, call: S3Call) -> Response:
+        stored = self.objects.get((call.bucket, call.key))
+        if stored is None:
+            return self._no_such_key(call)
+        tags = parse_qsl(stored.headers.get("x-amz-tagging", ""), keep_blank_values=True)
+        output: get_object_tagging_output.GetObjectTaggingOutput = {
+            "tag_set": [{"key": key, "value": value} for key, value in tags]
+        }
+        return xml_response(get_object_tagging_output.serialize_xml, output, "Tagging")
 
     def _create_multipart_upload(self, call: S3Call) -> Response:
         upload_id = f"upload-{len(self._uploads) + 1}"
@@ -693,6 +736,8 @@ def _operation(method: str, key: str, params: Mapping[str, str]) -> str:
         return params["x-id"]
     if method == "POST" and "uploadId" in params:
         return "CompleteMultipartUpload"
+    if method == "GET" and "tagging" in params:
+        return "GetObjectTagging"
     for param, operation in _QUERY_OPERATIONS:
         if param in params:
             return operation
@@ -747,6 +792,11 @@ def _object_headers(headers: Mapping[str, str]) -> dict[str, str]:
         if lowered.startswith("x-amz-") or lowered in _STORED_HEADERS:
             kept[lowered] = value
     return kept
+
+
+def _is_description(header: str) -> bool:
+    """Tell the headers a copy takes from its source from those that only the copying request can set."""
+    return header in _STORED_HEADERS or header.startswith("x-amz-meta-") or header == "x-amz-tagging"
 
 
 def _response_headers(stored: StoredObject) -> dict[str, str]:

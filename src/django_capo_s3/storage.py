@@ -18,6 +18,7 @@ from capo_s3 import (
     ProfileCredentialsProvider,
     S3Client,
     SsoCredentialsProvider,
+    TransferManager,
     WebIdentityCredentialsProvider,
 )
 from capo_s3.errors import NoSuchKey, NotFound
@@ -343,6 +344,36 @@ class S3Storage(Storage):
                 self.bucket, key, content=content, size=content.size, meta=self._object_meta(name, content=content)
             )
         return name
+
+    def copy(self, source: str, destination: str) -> str:
+        """Copy a stored file to another name inside the bucket and return the name it got, as save() does.
+
+        The content never passes through this process, so moving a finished upload out of a temporary prefix costs a few
+        requests whatever its size. The copy keeps the content type, other content headers, metadata and tags of the
+        source. What S3 does not carry over, such as the ACL, storage class and encryption, comes from the storage's
+        options, as on a save.
+        """
+        destination = self.get_available_name(destination)
+        extra = {k: v for k, v in self.options.get("object_parameters", {}).items() if k != "content_type"}
+        with TransferManager(
+            self.client,
+            target_part_size_bytes=self.options["multipart_chunksize"],
+            multipart_upload_threshold_bytes=self.options["multipart_threshold"],
+            max_concurrency=self.options["multipart_concurrency"],
+        ) as manager:
+            try:
+                _ = manager.copy(
+                    self.bucket,
+                    self.key(source),
+                    self.bucket,
+                    self.key(destination),
+                    acl=self.options.get("default_acl"),
+                    **extra,  # type: ignore[arg-type]
+                )
+            except (NoSuchKey, NotFound) as exc:
+                msg = f"File does not exist: {source}"
+                raise FileNotFoundError(msg) from exc
+        return destination
 
     @override
     def delete(self, name: str) -> None:
