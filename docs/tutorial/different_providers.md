@@ -30,6 +30,12 @@ You can pass credentials three ways:
 
 Only `bucket` is required in `OPTIONS`; everything else falls back to a default.
 
+## Checksums on upload
+
+Every upload carries a CRC32 checksum, as with boto3. A file sent in a single `PUT` is streamed, so its checksum comes
+at the end, in `aws-chunked` encoding: the provider has to support trailing checksums. AWS and current MinIO releases do;
+an older S3-compatible server may reject such an upload, so try one against yours before you upgrade.
+
 ## Amazon S3
 
 ```python

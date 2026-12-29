@@ -22,6 +22,7 @@ def test_when_a_file_is_saved_then_it_reads_back_under_the_prefixed_key(s3: Fake
 
     assert name == "report.csv"
     assert s3["media/report.csv"] == b"a,b,c"  # the stored key carries the location prefix
+    assert s3.stored("media/report.csv").content_encoding is None  # aws-chunked frames the upload, not the object
     assert s3_storage.read_bytes("report.csv") == b"a,b,c"
     assert s3_storage.size("report.csv") == 5
     assert s3_storage.exists("report.csv")
@@ -100,6 +101,7 @@ def test_when_the_content_declares_its_type_then_it_wins_over_the_extension(s3: 
     ("size", "expected_operations"),
     [
         pytest.param(1024, ["PutObject"], id="below-the-threshold-a-single-put"),
+        pytest.param(200 * 1024, ["PutObject"], id="a-single-put-streamed-in-several-chunks"),
         pytest.param(
             6 * 1024 * 1024,
             ["CreateMultipartUpload", "UploadPart", "UploadPart", "CompleteMultipartUpload"],

@@ -439,10 +439,12 @@ class FakeS3(BaseHandler, AsyncBaseHandler):
 
     def _put_object(self, call: S3Call) -> Response:
         self._buckets.add(call.bucket)
+        # aws-chunked describes how the upload was framed, not the object, so S3 does not store it.
+        encodings = [encoding.strip() for encoding in call.headers.get("content-encoding", "").split(",")]
         stored = StoredObject(
             data=call.body,
             content_type=call.headers.get("content-type"),
-            content_encoding=call.headers.get("content-encoding"),
+            content_encoding=", ".join(e for e in encodings if e not in {"", "aws-chunked"}) or None,
             headers=_object_headers(call.headers),
         )
         self.objects[(call.bucket, call.key)] = stored

@@ -211,6 +211,11 @@ storage.url("report.pdf", parameters={"response_content_disposition": 'attachmen
 Uploads switch to a concurrent multipart transfer above `multipart_threshold`; text assets can be stored
 gzip-compressed and are transparently decompressed on read.
 
+Multipart transfers run on capo's `TransferManager`, which reads from disk. A file that already lives there, such as
+an upload Django spooled to a temporary file, is sent from where it is; anything else (in-memory content, a handle from
+`storage.open(name, "wb")`) is first copied to the system temporary directory, so leave room there for the largest such
+file. A file that changes while it is being sent fails with `capo_s3.errors.SourceFileChangedError` and stores nothing.
+
 Decompression on read is tied to `gzip` being on, as in django-storages. A storage with `gzip` off returns the
 stored bytes even for an object with `Content-Encoding: gzip` — which is how django-storages labels `.gz` files it
 saves as-is, so code that already reads them compressed keeps working after the switch.
