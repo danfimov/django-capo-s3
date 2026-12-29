@@ -100,3 +100,32 @@ def test_when_the_fake_service_copies_then_it_answers_like_s3(s3: FakeS3, size: 
     assert copied.headers["x-amz-acl"] == "private"
     assert "x-amz-storage-class" not in copied.headers  # S3 does not carry it over
     assert not any("copy" in name for name in copied.headers)
+
+
+@pytest.mark.parametrize(
+    ("directives", "expected_owner", "expected_tags"),
+    [
+        pytest.param({}, "source", "from=source", id="both-kept-by-default"),
+        pytest.param({"tagging_directive": "REPLACE"}, "source", "from=request", id="only-tags-replaced"),
+        pytest.param({"metadata_directive": "REPLACE"}, "request", "from=source", id="only-metadata-replaced"),
+    ],
+)
+def test_when_the_fake_service_copies_then_each_directive_decides_its_own_part(
+    s3: FakeS3, directives: dict[str, str], expected_owner: str, expected_tags: str
+):
+    client = s3.storage().client
+    client.put_object(s3.bucket, "source.txt", body=b"x", metadata={"owner": "source"}, tagging="from=source")
+
+    client.copy_object(
+        s3.bucket,
+        f"{s3.bucket}/source.txt",
+        "copy.txt",
+        metadata={"owner": "request"},
+        tagging="from=request",
+        **directives,
+    )
+
+    copied = s3.stored("copy.txt")
+    assert copied.metadata == {"owner": expected_owner}
+    assert copied.headers["x-amz-tagging"] == expected_tags
+    assert not any("directive" in name for name in copied.headers)

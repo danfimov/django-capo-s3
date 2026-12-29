@@ -567,23 +567,22 @@ class FakeS3(BaseHandler, AsyncBaseHandler):
         if stored is None:
             return self._no_such_key(call)
         requested = {name: value for name, value in _object_headers(call.headers).items() if "x-amz-copy-" not in name}
-        if requested.pop("x-amz-metadata-directive", "COPY") == "REPLACE":
-            copied = StoredObject(
-                data=stored.data,
-                content_type=call.headers.get("content-type"),
-                content_encoding=call.headers.get("content-encoding"),
-                headers=requested,
-            )
-        else:
-            # The description comes from the source and what the request says about it is ignored, while the ACL,
-            # storage class and encryption are never carried over.
-            copied = StoredObject(
-                data=stored.data,
-                content_type=stored.content_type,
-                content_encoding=stored.content_encoding,
-                headers={name: value for name, value in requested.items() if not _is_description(name)}
-                | {name: value for name, value in stored.headers.items() if _is_description(name)},
-            )
+        replaces_metadata = requested.pop("x-amz-metadata-directive", "COPY") == "REPLACE"
+        replaces_tags = requested.pop("x-amz-tagging-directive", "COPY") == "REPLACE"
+
+        def is_from_source(header: str) -> bool:
+            """Tell what a copy takes from its source, whatever the request says, from what only the request can set."""
+            if header == "x-amz-tagging":
+                return not replaces_tags
+            return not replaces_metadata and (header in _STORED_HEADERS or header.startswith("x-amz-meta-"))
+
+        copied = StoredObject(
+            data=stored.data,
+            content_type=call.headers.get("content-type") if replaces_metadata else stored.content_type,
+            content_encoding=call.headers.get("content-encoding") if replaces_metadata else stored.content_encoding,
+            headers={name: value for name, value in requested.items() if not is_from_source(name)}
+            | {name: value for name, value in stored.headers.items() if is_from_source(name)},
+        )
         self.objects[(call.bucket, call.key)] = copied
         output: CopyObjectOutput = {
             "copy_object_result": {"e_tag": f'"{copied.etag}"', "last_modified": copied.last_modified}
@@ -792,11 +791,6 @@ def _object_headers(headers: Mapping[str, str]) -> dict[str, str]:
         if lowered.startswith("x-amz-") or lowered in _STORED_HEADERS:
             kept[lowered] = value
     return kept
-
-
-def _is_description(header: str) -> bool:
-    """Tell the headers a copy takes from its source from those that only the copying request can set."""
-    return header in _STORED_HEADERS or header.startswith("x-amz-meta-") or header == "x-amz-tagging"
 
 
 def _response_headers(stored: StoredObject) -> dict[str, str]:
