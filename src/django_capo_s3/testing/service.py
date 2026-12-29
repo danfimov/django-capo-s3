@@ -459,7 +459,19 @@ class FakeS3(BaseHandler, AsyncBaseHandler):
         stored = self.objects.get((call.bucket, call.key))
         if stored is None:
             return self._no_such_key(call)
-        return Response(status=200, headers=_response_headers(stored), content=stored.data)
+        expected_etag = call.headers.get("if-match")
+        if expected_etag not in {None, "*", f'"{stored.etag}"'}:
+            return s3_error("PreconditionFailed", status=412, message="The object is not the version asked for")
+        headers = _response_headers(stored)
+        first, separator, last = call.headers.get("range", "").removeprefix("bytes=").partition("-")
+        if not separator or not first:  # no range, or one counted from the end, which S3 may answer in full
+            return Response(status=200, headers=headers, content=stored.data)
+        if int(first) >= stored.size:
+            return s3_error("InvalidRange", status=416, message="The requested range is not satisfiable")
+        content = stored.data[int(first) : int(last) + 1 if last else None]
+        headers["Content-Range"] = f"bytes {first}-{int(first) + len(content) - 1}/{stored.size}"
+        headers["Content-Length"] = str(len(content))
+        return Response(status=206, headers=headers, content=content)
 
     def _head_object(self, call: S3Call) -> Response:
         stored = self.objects.get((call.bucket, call.key))

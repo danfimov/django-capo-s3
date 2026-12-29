@@ -54,6 +54,7 @@ class S3StorageOptions(TypedDict, total=False):
     multipart_threshold: int
     multipart_chunksize: int
     multipart_concurrency: int
+    download_concurrency: int
     session_profile: str | None
     skip_unchanged: bool
     retry_max_attempts: int | None
@@ -103,6 +104,7 @@ DEFAULTS: Final[S3StorageOptions] = {
     "multipart_threshold": 64 * 1024 * 1024,
     "multipart_chunksize": 16 * 1024 * 1024,
     "multipart_concurrency": 4,
+    "download_concurrency": 1,
     "session_profile": None,
     "skip_unchanged": False,
     "retry_max_attempts": None,
