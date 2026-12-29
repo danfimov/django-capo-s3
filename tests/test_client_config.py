@@ -40,7 +40,7 @@ def test_handler_built_when_pool_size_is_set():
 def test_session_profile_builds_a_refreshing_chain():
     # A named profile must resolve role_arn / web_identity / SSO — not just static keys — and refresh on
     # expiry, so the provider is a CachedProvider wrapping the profile-scoped chain, not a bare profile reader.
-    provider = S3Storage(bucket="b", session_profile="dev")._credentials_provider()  # noqa: SLF001
+    provider = S3Storage(bucket="b", region="eu-west-1", session_profile="dev")._credentials_provider()  # noqa: SLF001
     assert isinstance(provider, CachedProvider)
     chain = provider._inner  # noqa: SLF001
     assert isinstance(chain, ChainedProvider)
@@ -53,6 +53,8 @@ def test_session_profile_builds_a_refreshing_chain():
         ProcessCredentialsProvider,
     ]
     assert all(p._profile == "dev" for p in inner)  # noqa: SLF001  # the profile is threaded to every provider
+    # Without the storage's region these two refuse to call STS unless AWS_REGION or the profile names one.
+    assert [p._region for p in inner[:2]] == ["eu-west-1", "eu-west-1"]  # noqa: SLF001
 
 
 def test_explicit_credentials_skip_the_profile_provider():

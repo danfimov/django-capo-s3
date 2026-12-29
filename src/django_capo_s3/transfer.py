@@ -63,10 +63,11 @@ class S3Uploader:
                 # A directory rather than a named temporary file, which Windows does not let anyone open a second time.
                 directory = cleanup.enter_context(tempfile.TemporaryDirectory(prefix="django-capo-s3."))
                 path = Path(directory) / "content"
+                copy_chunk_size = 1024 * 1024  # Django's default of 64 KiB makes this copy measurably slower
                 with path.open("wb") as target:
                     # Read directly rather than through File.chunks(), which for Django's InMemoryUploadedFile yields
                     # the whole body in one piece.
-                    while chunk := content.read(File.DEFAULT_CHUNK_SIZE):
+                    while chunk := content.read(copy_chunk_size):
                         target.write(chunk)
             # A manager per upload rather than one per storage: its threads would not survive the fork of a preloading
             # server, and an upload in the child would then wait for them forever.
