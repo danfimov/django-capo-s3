@@ -64,6 +64,8 @@ than one request (1.6 GB/s against 2.6 GB/s). Measure with your own store before
   one takes two.
 - A client opens at most 10 connections to a host; raise `max_connections_per_host` to go above that.
 - A storage with `gzip` on keeps using one request, since compressed content has to be read from the start.
+- So does a `download_into()` target other than a regular file, `BytesIO` or a `tempfile` file, and a file opened for
+  appending: ranges arrive in any order and have to be written each in its place.
 - An object replaced while it is being read fails with `PreconditionFailed` instead of mixing two versions.
 
 ## A Rust HTTP backend (`pyreqwest`)

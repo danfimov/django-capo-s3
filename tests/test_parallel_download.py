@@ -1,9 +1,13 @@
+import gzip
 import io
 from collections.abc import Callable
+from pathlib import Path
+from typing import IO
 
 import pytest
+from capo_s3.errors import UnknownServiceError
 from django.core.files.base import ContentFile
-from typing_extensions import override
+from typing_extensions import Buffer, override
 
 from django_capo_s3.storage import S3Storage
 from django_capo_s3.testing import FakeS3
@@ -75,6 +79,52 @@ def test_when_a_file_is_downloaded_then_the_number_of_requests_follows_the_optio
 
     assert target.getvalue() == body
     assert s3.calls.operations == ["GetObject"] * expected_requests
+
+
+@pytest.mark.parametrize(
+    ("open_target", "read_back", "expected_requests"),
+    [
+        pytest.param(lambda path: path.open("wb"), Path.read_bytes, 12, id="a-file-in-ranges"),
+        pytest.param(lambda path: path.open("w+b"), Path.read_bytes, 12, id="a-read-write-file-in-ranges"),
+        pytest.param(lambda path: path.open("ab"), Path.read_bytes, 1, id="a-file-opened-for-appending-in-one-request"),
+        pytest.param(
+            lambda path: gzip.open(path, "wb"),  # noqa: SIM115  # closed by the test
+            lambda path: gzip.decompress(path.read_bytes()),
+            1,
+            id="a-gzip-file-in-one-request",
+        ),
+    ],
+)
+def test_when_a_file_is_downloaded_to_disk_then_its_bytes_are_in_order(
+    s3: FakeS3,
+    tmp_path: Path,
+    open_target: Callable[[Path], IO[bytes]],
+    read_back: Callable[[Path], bytes],
+    expected_requests: int,
+):
+    size = 256 * 1024
+    body = b"".join(bytes([index]) * size for index in range(12))
+    s3.put("big.bin", body)
+    path = tmp_path / "target"
+
+    with open_target(path) as target:
+        s3.storage(download_concurrency=6, multipart_chunksize=size).download_into("big.bin", target)
+
+    assert read_back(path) == body
+    assert s3.calls.operations == ["GetObject"] * expected_requests
+
+
+def test_when_the_object_is_replaced_during_the_download_then_versions_are_not_mixed(s3: FakeS3):
+    s3.put("big.bin", b"1" * 3 * RANGE)
+
+    class ReplacingTarget(io.BytesIO):
+        @override
+        def write(self, data: Buffer) -> int:
+            s3.put("big.bin", b"2" * 3 * RANGE)
+            return super().write(data)
+
+    with pytest.raises(UnknownServiceError, match="PreconditionFailed"):
+        s3.storage(download_concurrency=2, multipart_chunksize=RANGE).download_into("big.bin", ReplacingTarget())
 
 
 @pytest.mark.limit_memory("16 MB")

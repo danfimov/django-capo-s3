@@ -454,6 +454,9 @@ class FakeS3(BaseHandler, AsyncBaseHandler):
         stored = self.objects.get((call.bucket, call.key))
         if stored is None:
             return self._no_such_key(call)
+        expected_etag = call.headers.get("if-match")
+        if expected_etag not in {None, "*", f'"{stored.etag}"'}:
+            return s3_error("PreconditionFailed", status=412, message="The object is not the version asked for")
         headers = _response_headers(stored)
         first, separator, last = call.headers.get("range", "").removeprefix("bytes=").partition("-")
         if not separator or not first:  # no range, or one counted from the end, which S3 may answer in full

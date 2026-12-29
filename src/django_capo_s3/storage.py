@@ -1,5 +1,6 @@
 import gzip
 import io
+import tempfile
 import time
 import zlib
 from datetime import datetime
@@ -241,11 +242,20 @@ class S3Storage(Storage):
         .gz files it stores as-is, and callers of such a storage expect the compressed bytes they wrote.
 
         With download_concurrency above 1 the object arrives in ranges over several connections. That takes a target
-        that can seek, and no gzip on the storage, since compressed content has to be read from the start.
+        known to write where it was told to seek, and no gzip on the storage, since compressed content has to be read
+        from the start.
         """
         concurrency = self.options["download_concurrency"]
+        # seekable() alone is not enough: a file opened for appending says yes and still writes at its end, and so does
+        # a gzip file, which then cannot go back.
+        stream = target.file if isinstance(target, tempfile._TemporaryFileWrapper) else target  # noqa: SLF001  # it has no public name
+        writes_anywhere = isinstance(stream, io.BytesIO | tempfile.SpooledTemporaryFile) or (
+            isinstance(stream, io.BufferedWriter | io.BufferedRandom)
+            and isinstance(stream.raw, io.FileIO)
+            and "a" not in stream.raw.mode
+        )
         try:
-            if concurrency > 1 and not self.options.get("gzip") and target.seekable():
+            if concurrency > 1 and not self.options.get("gzip") and writes_anywhere and target.seekable():
                 start = target.tell()
                 size = 0
                 with (
