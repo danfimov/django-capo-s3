@@ -81,13 +81,50 @@ def test_when_object_name_picks_an_existing_name_then_it_is_still_overwritten(s3
     assert names == ["same-content.txt", "same-content.txt"]
 
 
-def test_when_another_write_is_in_progress_then_the_save_is_tried_again(s3: FakeS3):
-    s3.fail("PutObject", code="ConditionalRequestConflict", status=409, times=1)
+@pytest.mark.parametrize(
+    ("code", "status"),
+    [
+        pytest.param("PreconditionFailed", 412, id="taken"),
+        pytest.param("ConditionalRequestConflict", 409, id="being-written"),
+    ],
+)
+def test_when_a_name_is_refused_then_another_one_of_the_allowed_length_is_used(s3: FakeS3, code: str, status: int):
+    s3.fail("PutObject", code=code, status=status, times=1)
+    longest = f"dir/{'n' * 92}.txt"
 
-    name = s3.storage(file_overwrite=False).save("report.txt", ContentFile(b"x"))
+    name = s3.storage(file_overwrite=False).save(longest, ContentFile(b"x"), max_length=len(longest))
 
-    assert name == "report.txt"
-    assert s3["report.txt"] == b"x"
+    assert name != longest
+    assert name.startswith("dir/n")
+    assert name.endswith(".txt")
+    assert len(name) <= len(longest)
+    assert s3[name] == b"x"
+
+
+def test_when_every_name_is_refused_then_the_error_is_raised(s3: FakeS3):
+    s3.fail("PutObject", code="PreconditionFailed", status=412)
+
+    with pytest.raises(UnknownServiceError, match="PreconditionFailed"):
+        s3.storage(file_overwrite=False).save("report.txt", ContentFile(b"x"))
+
+    assert s3.calls.operations.count("PutObject") == 4
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param({}, id="single-put"),
+        pytest.param({"multipart_threshold": 1}, id="multipart"),
+    ],
+)
+def test_when_saves_race_on_the_fake_service_then_every_file_is_kept(s3: FakeS3, options: dict[str, int]):
+    storage = s3.storage(file_overwrite=False, **options)
+    bodies = [str(index).encode() for index in range(32)]
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        names = list(pool.map(lambda body: storage.save("report.txt", ContentFile(body)), bodies))
+
+    assert [s3[name] for name in names] == bodies
 
 
 def test_when_a_save_fails_for_another_reason_then_the_error_is_raised(s3: FakeS3):

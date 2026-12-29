@@ -1,5 +1,7 @@
 import hashlib
+import itertools
 import os
+import threading
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -171,6 +173,10 @@ class FakeS3(BaseHandler, AsyncBaseHandler):
         self._calls: list[S3Call] = []
         self._canned: list[_Canned] = []
         self._uploads: dict[str, _Upload] = {}
+        # Never reused, unlike a number derived from the uploads still open, which others may finish meanwhile.
+        self._upload_numbers = itertools.count(1)
+        # Held for a whole operation, so a conditional write checks and stores in one step, as in S3.
+        self._lock = threading.Lock()
         self._operations: dict[str, Callable[[S3Call], Response]] = {
             "PutObject": self._put_object,
             "GetObject": self._get_object,
@@ -419,7 +425,8 @@ class FakeS3(BaseHandler, AsyncBaseHandler):
             # only slows the test down and buries the message.
             message = f"FakeS3 does not implement {call.method} {call.url}"
             return s3_error("NotImplemented", status=400, message=message)
-        return operate(call)
+        with self._lock:
+            return operate(call)
 
     def _split(self, request: Request) -> tuple[str, str]:
         """Work out which bucket and key a request addresses, under either addressing style."""
@@ -581,7 +588,7 @@ class FakeS3(BaseHandler, AsyncBaseHandler):
         return xml_response(serialize_copy_object_output, output, "CopyObjectResult")
 
     def _create_multipart_upload(self, call: S3Call) -> Response:
-        upload_id = f"upload-{len(self._uploads) + 1}"
+        upload_id = f"upload-{next(self._upload_numbers)}"
         self._uploads[upload_id] = _Upload(
             bucket=call.bucket,
             key=call.key,

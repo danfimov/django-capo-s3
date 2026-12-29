@@ -5,6 +5,7 @@ import zlib
 from dataclasses import replace
 from datetime import datetime
 from functools import cached_property
+from pathlib import PurePosixPath
 from typing import IO, TYPE_CHECKING, Any, Self, Unpack, cast
 from urllib.parse import urlencode
 
@@ -319,20 +320,42 @@ class S3Storage(Storage):
         """
         return name
 
-    def _save(self, name: str, content: File) -> str:
-        """Store a file, gzip-compressing it first when its content type is eligible.
+    @override
+    def save(self, name: str | None, content: IO[Any], max_length: int | None = None) -> str:
+        """Store a file and return the name it got.
 
         With file_overwrite off, S3 itself is asked to refuse a name that is already taken. Django only checks that the
         name is free before the upload, so two saves at once could otherwise both pick it and one file would be lost.
+        The refused one is saved under another name that still fits the maximum length.
         """
+        wanted = name or getattr(content, "name", None)
+        # A suffixed name is random, so being refused again and again means the store refuses every conditional write.
+        retries_left = 3
+        while True:
+            try:
+                return super().save(name, content, max_length)
+            except ServiceError as exc:
+                # The second is what S3 answers while another write to the same key is still in progress.
+                is_refused = exc.code in {"PreconditionFailed", "ConditionalRequestConflict"}
+                if not (is_refused and self._refuses_taken_names and wanted and retries_left):
+                    raise
+            retries_left -= 1
+            # Not left to get_available_name(), which returns the same name while the other write is not visible yet.
+            path = PurePosixPath(wanted)
+            name = str(path.with_name(self.get_alternative_name(path.stem, path.suffix)))
+
+    @property
+    def _refuses_taken_names(self) -> bool:
+        return not self.options.get("file_overwrite") and self.options["conditional_writes"]
+
+    def _save(self, name: str, content: File) -> str:
+        """Store a file, gzip-compressing it first when its content type is eligible."""
         content.seek(0)
         available_name = name
         name = self.object_name(name, content)
         content.seek(0)  # the hook is free to read the content, so don't make overrides rewind for us
         # A name that object_name() came up with may be meant to overwrite, as a content-addressed one is.
-        must_be_new = (
-            not self.options.get("file_overwrite") and self.options["conditional_writes"] and name == available_name
-        )
+        must_be_new = self._refuses_taken_names and name == available_name
         body, content_encoding = content, None
         if self._should_gzip(self.content_type(name, content)):
             content_encoding = "gzip"
@@ -345,16 +368,8 @@ class S3Storage(Storage):
         meta = self._object_meta(name, content=content, content_encoding=content_encoding)
         if must_be_new:
             meta = replace(meta, extra={**meta.extra, "if_none_match": "*"})
-        while True:
-            try:
-                self._uploader.upload(self.bucket, self.key(name), content=body, size=body.size, meta=meta)
-            except ServiceError as exc:
-                # The second is what S3 answers while another write to the same key is still in progress.
-                if not must_be_new or exc.code not in {"PreconditionFailed", "ConditionalRequestConflict"}:
-                    raise
-                name = self.get_available_name(name)
-            else:
-                return name
+        self._uploader.upload(self.bucket, self.key(name), content=body, size=body.size, meta=meta)
+        return name
 
     @override
     def delete(self, name: str) -> None:
