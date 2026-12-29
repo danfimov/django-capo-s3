@@ -230,6 +230,17 @@ saves as-is, so code that already reads them compressed keeps working after the 
 }
 ```
 
+### Copying inside the bucket
+
+```python
+name = storage.copy("tmp/3f2a/video.mp4", "videos/launch.mp4")
+```
+
+S3 copies the object itself, so nothing is downloaded and the size does not matter. The copy keeps the content type,
+metadata and tags of the source; `default_acl` and `object_parameters` such as `storage_class` apply to it as to an
+upload. Like `save()`, it follows `file_overwrite` and returns the name the copy got. Above `multipart_threshold` the
+object is copied in parts, which also needs the `s3:GetObjectTagging` permission on the source.
+
 ### Content types
 
 Each upload's `Content-Type` is resolved in this order: an explicit `content_type` in `object_parameters`, the type the
