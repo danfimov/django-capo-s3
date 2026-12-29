@@ -44,6 +44,28 @@ content MD5 — then the comparison can't match and you'd re-upload every time a
 
 See [Static files](static_files.md) for the rest of the `collectstatic` setup.
 
+## Parallel downloads (`download_concurrency`)
+
+S3 limits how fast a single connection goes, so on a fast network a large object arrives sooner over several. With
+`download_concurrency` above 1, reading a file fetches it in ranges of `multipart_chunksize`, that many at a time:
+
+```python
+"OPTIONS": {
+    "bucket": "my-bucket",
+    "download_concurrency": 4,  # the default is 1, a single request
+}
+```
+
+For a 128 MiB object over connections capped at 100 MB/s, 4 of them reached 267 MB/s. It is off by default because it
+costs more CPU, and against a store that does not limit a connection, such as MinIO on the same machine, it was slower
+than one request (1.6 GB/s against 2.6 GB/s). Measure with your own store before turning it on.
+
+- The first range is fetched alone, so an object no larger than `multipart_chunksize` still takes one request. An empty
+  one takes two.
+- A client opens at most 10 connections to a host; raise `max_connections_per_host` to go above that.
+- A storage with `gzip` on keeps using one request, since compressed content has to be read from the start.
+- An object replaced while it is being read fails with `PreconditionFailed` instead of mixing two versions.
+
 ## A Rust HTTP backend (`pyreqwest`)
 
 Requests go through [zapros](https://zapros.dev), which defaults to a pure-Python HTTP stack. zapros can also

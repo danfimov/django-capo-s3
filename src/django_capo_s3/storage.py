@@ -18,6 +18,7 @@ from capo_s3 import (
     ProfileCredentialsProvider,
     S3Client,
     SsoCredentialsProvider,
+    TransferManager,
     WebIdentityCredentialsProvider,
 )
 from capo_s3.errors import NoSuchKey, NotFound
@@ -238,8 +239,32 @@ class S3Storage(Storage):
 
         Only a gzip storage undoes Content-Encoding: gzip. Elsewhere that header is how django-storages labels
         .gz files it stores as-is, and callers of such a storage expect the compressed bytes they wrote.
+
+        With download_concurrency above 1 the object arrives in ranges over several connections. That takes a target
+        that can seek, and no gzip on the storage, since compressed content has to be read from the start.
         """
+        concurrency = self.options["download_concurrency"]
         try:
+            if concurrency > 1 and not self.options.get("gzip") and target.seekable():
+                start = target.tell()
+                size = 0
+                with (
+                    TransferManager(
+                        self.client,
+                        target_part_size_bytes=self.options["multipart_chunksize"],
+                        # The other mode follows the parts of the upload, so an object sent in one PUT would come in one
+                        # piece.
+                        multipart_download_type="range",
+                        max_concurrency=concurrency,
+                    ) as manager,
+                    manager.download_iter(self.bucket, self.key(name)) as events,
+                ):
+                    for event in events:
+                        _ = target.seek(start + event.offset)
+                        _ = target.write(event.data)
+                        size = event.total_bytes
+                _ = target.seek(start + size)  # the last range to arrive need not be the last one of the object
+                return
             with self.client.get_object(self.bucket, self.key(name)) as output:
                 if self.options.get("gzip") and output.get("content_encoding") == "gzip":
                     gzip_window_bits = zlib.MAX_WBITS | 16
