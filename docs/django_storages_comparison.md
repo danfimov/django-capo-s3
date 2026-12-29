@@ -23,6 +23,7 @@ This page compares only the **S3 part** of the two.
 | CloudFront-signed URLs | ✅ | ✅ |
 | Response overrides signed **into** CloudFront URLs | ✅ | ❌ ([#1342](https://github.com/jschneier/django-storages/issues/1342)) |
 | `collectstatic` skips unchanged uploads | ✅ built-in | ❌ (needs `collectfast`, archived) |
+| Simultaneous saves of one name both kept (`file_overwrite` off) | ✅ | ❌ |
 | Transparent gzip at rest | ✅ | ✅ |
 | Text-mode `open()` of stored files | ✅ | ❌ ([#1526](https://github.com/jschneier/django-storages/issues/1526)) |
 | Streaming / concurrent multipart uploads | ✅ | ✅ |

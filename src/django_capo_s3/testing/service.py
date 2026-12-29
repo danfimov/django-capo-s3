@@ -1,5 +1,7 @@
 import hashlib
+import itertools
 import os
+import threading
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -174,6 +176,10 @@ class FakeS3(BaseHandler, AsyncBaseHandler):
         self._calls: list[S3Call] = []
         self._canned: list[_Canned] = []
         self._uploads: dict[str, _Upload] = {}
+        # Never reused, unlike a number derived from the uploads still open, which others may finish meanwhile.
+        self._upload_numbers = itertools.count(1)
+        # Held for a whole operation, so a conditional write checks and stores in one step, as in S3.
+        self._lock = threading.Lock()
         self._operations: dict[str, Callable[[S3Call], Response]] = {
             "PutObject": self._put_object,
             "GetObject": self._get_object,
@@ -424,7 +430,8 @@ class FakeS3(BaseHandler, AsyncBaseHandler):
             # only slows the test down and buries the message.
             message = f"FakeS3 does not implement {call.method} {call.url}"
             return s3_error("NotImplemented", status=400, message=message)
-        return operate(call)
+        with self._lock:
+            return operate(call)
 
     def _split(self, request: Request) -> tuple[str, str]:
         """Work out which bucket and key a request addresses, under either addressing style."""
@@ -442,7 +449,12 @@ class FakeS3(BaseHandler, AsyncBaseHandler):
             return label, path
         return first, rest
 
+    def _refuses_overwrite(self, call: S3Call) -> bool:
+        return call.headers.get("if-none-match") == "*" and (call.bucket, call.key) in self.objects
+
     def _put_object(self, call: S3Call) -> Response:
+        if self._refuses_overwrite(call):
+            return self._precondition_failed()
         self._buckets.add(call.bucket)
         # aws-chunked describes how the upload was framed, not the object, so S3 does not store it.
         encodings = [encoding.strip() for encoding in call.headers.get("content-encoding", "").split(",")]
@@ -630,7 +642,7 @@ class FakeS3(BaseHandler, AsyncBaseHandler):
         return xml_response(get_object_tagging_output.serialize_xml, output, "Tagging")
 
     def _create_multipart_upload(self, call: S3Call) -> Response:
-        upload_id = f"upload-{len(self._uploads) + 1}"
+        upload_id = f"upload-{next(self._upload_numbers)}"
         self._uploads[upload_id] = _Upload(
             bucket=call.bucket,
             key=call.key,
@@ -654,6 +666,8 @@ class FakeS3(BaseHandler, AsyncBaseHandler):
         return Response(status=200, headers={"ETag": f'"{_md5(call.body)}"'})
 
     def _complete_multipart_upload(self, call: S3Call) -> Response:
+        if self._refuses_overwrite(call):
+            return self._precondition_failed()
         upload_id = call.params.get("uploadId", "")
         upload = self._uploads.pop(upload_id, None)
         if upload is None:
@@ -707,6 +721,13 @@ class FakeS3(BaseHandler, AsyncBaseHandler):
             status=404,
             message="The specified key does not exist.",
             resource=f"/{call.bucket}/{call.key}",
+        )
+
+    def _precondition_failed(self) -> Response:
+        return s3_error(
+            "PreconditionFailed",
+            status=412,
+            message="At least one of the pre-conditions you specified did not hold",
         )
 
     def _no_such_upload(self) -> Response:
