@@ -104,6 +104,10 @@ class S3Uploader:
             if not isinstance(handle, File | tempfile._TemporaryFileWrapper):  # noqa: SLF001  # it has no public name
                 return None
             handle = handle.file
+        # A buffer can sit on a decompressing stream, which still reports the path of the compressed file, or be a
+        # subclass that decodes by itself.
+        if type(handle) not in {io.BufferedReader, io.BufferedRandom} or type(handle.raw) is not io.FileIO:
+            return None
         if not isinstance(handle.name, str):
             return None
         path = Path(handle.name)
