@@ -167,10 +167,12 @@ class S3Storage(Storage):
         if not profile:
             return None
         client = Client(self.http_handler)
+        # Providers built by hand don't learn the client's region, and without one the STS call is refused.
+        region = self.options.get("region")
         chain = CachedProvider(
             ChainedProvider(
-                AssumeRoleCredentialsProvider(client, profile),
-                WebIdentityCredentialsProvider(client, profile),
+                AssumeRoleCredentialsProvider(client, profile, region=region),
+                WebIdentityCredentialsProvider(client, profile, region=region),
                 SsoCredentialsProvider(client, profile),
                 ProfileCredentialsProvider(profile=profile),
                 ProcessCredentialsProvider(profile=profile),
