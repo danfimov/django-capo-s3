@@ -1,4 +1,5 @@
 import gzip
+import io
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -67,6 +68,13 @@ def _gzip_file(path: Path) -> File:
     return opened
 
 
+def _buffered_gzip_file(path: Path) -> File:
+    path.write_bytes(gzip.compress(PAYLOAD, compresslevel=1))
+    opened = File(io.BufferedReader(gzip.open(path)))  # noqa: SIM115  # the test closes it through the File
+    opened.size = len(PAYLOAD)
+    return opened
+
+
 class _DecodingFile(File):
     @override
     def read(self, size: int = -1) -> bytes:
@@ -87,6 +95,7 @@ def _file_that_decodes_on_read(path: Path) -> File:
         pytest.param(_file_replaced_after_opening, id="a-file-whose-path-now-names-another"),
         pytest.param(_file_deleted_after_opening, id="a-file-deleted-while-open"),
         pytest.param(_gzip_file, id="a-file-that-decompresses-on-read"),
+        pytest.param(_buffered_gzip_file, id="a-buffer-over-a-file-that-decompresses-on-read"),
         pytest.param(_file_that_decodes_on_read, id="a-file-subclass-that-decodes-on-read"),
         pytest.param(lambda _path: ContentFile(PAYLOAD), id="in-memory-content"),
     ],
