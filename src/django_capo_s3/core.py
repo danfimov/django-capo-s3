@@ -45,6 +45,7 @@ class S3StorageOptions(TypedDict, total=False):
     cloudfront_key_id: str | None
     verify: bool | str
     file_overwrite: bool
+    conditional_writes: bool
     default_acl: ObjectCannedACL | None
     gzip: bool
     gzip_content_types: tuple[str, ...]
@@ -94,6 +95,7 @@ DEFAULTS: Final[S3StorageOptions] = {
     "cloudfront_key_id": None,
     "verify": True,
     "file_overwrite": True,
+    "conditional_writes": True,
     "default_acl": None,
     "gzip": False,
     "gzip_content_types": DEFAULT_GZIP_CONTENT_TYPES,

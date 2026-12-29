@@ -2,6 +2,7 @@ import gzip
 import io
 import time
 import zlib
+from dataclasses import replace
 from datetime import datetime
 from functools import cached_property
 from typing import IO, TYPE_CHECKING, Any, Self, Unpack, cast
@@ -20,7 +21,7 @@ from capo_s3 import (
     SsoCredentialsProvider,
     WebIdentityCredentialsProvider,
 )
-from capo_s3.errors import NoSuchKey, NotFound
+from capo_s3.errors import NoSuchKey, NotFound, ServiceError
 from capo_s3.types.head_object_output import HeadObjectOutput
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
@@ -319,30 +320,41 @@ class S3Storage(Storage):
         return name
 
     def _save(self, name: str, content: File) -> str:
-        """Store a file, gzip-compressing it first when its content type is eligible."""
+        """Store a file, gzip-compressing it first when its content type is eligible.
+
+        With file_overwrite off, S3 itself is asked to refuse a name that is already taken. Django only checks that the
+        name is free before the upload, so two saves at once could otherwise both pick it and one file would be lost.
+        """
         content.seek(0)
+        available_name = name
         name = self.object_name(name, content)
         content.seek(0)  # the hook is free to read the content, so don't make overrides rewind for us
-        key = self.key(name)
+        # A name that object_name() came up with may be meant to overwrite, as a content-addressed one is.
+        must_be_new = (
+            not self.options.get("file_overwrite") and self.options["conditional_writes"] and name == available_name
+        )
+        body, content_encoding = content, None
         if self._should_gzip(self.content_type(name, content)):
+            content_encoding = "gzip"
             body = ContentFile(
                 gzip.compress(
                     content.read(),
                     mtime=0,  # keeps the compressed bytes reproducible run-to-run, so skip_unchanged can match by ETag
                 )
             )
-            self._uploader.upload(
-                self.bucket,
-                key,
-                content=body,
-                size=body.size,
-                meta=self._object_meta(name, content=content, content_encoding="gzip"),
-            )
-        else:
-            self._uploader.upload(
-                self.bucket, key, content=content, size=content.size, meta=self._object_meta(name, content=content)
-            )
-        return name
+        meta = self._object_meta(name, content=content, content_encoding=content_encoding)
+        if must_be_new:
+            meta = replace(meta, extra={**meta.extra, "if_none_match": "*"})
+        while True:
+            try:
+                self._uploader.upload(self.bucket, self.key(name), content=body, size=body.size, meta=meta)
+            except ServiceError as exc:
+                # The second is what S3 answers while another write to the same key is still in progress.
+                if not must_be_new or exc.code not in {"PreconditionFailed", "ConditionalRequestConflict"}:
+                    raise
+                name = self.get_available_name(name)
+            else:
+                return name
 
     @override
     def delete(self, name: str) -> None:

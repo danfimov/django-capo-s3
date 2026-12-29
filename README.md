@@ -206,6 +206,23 @@ configure the distribution to forward them to the S3 origin for them to take eff
 storage.url("report.pdf", parameters={"response_content_disposition": 'attachment; filename="report.pdf"'})
 ```
 
+### Keeping every file
+
+Files are overwritten by default. With `file_overwrite` off, a name that is taken gets a random suffix, as Django does.
+Django checks the name before the upload, so two requests saving `report.pdf` at once can both find it free. S3 is
+therefore asked to refuse the second one (`If-None-Match: *`), and that file is saved under another name instead of
+replacing the first.
+
+```python
+"OPTIONS": {
+    "bucket": "my-bucket",
+    "file_overwrite": False,
+    "conditional_writes": True,  # the default; turn it off if your S3-compatible store rejects the header
+}
+```
+
+A store that ignores the header behaves as if the option were off.
+
 ### Large uploads and gzip
 
 Uploads switch to a concurrent multipart transfer above `multipart_threshold`; text assets can be stored

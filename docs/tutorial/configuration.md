@@ -95,7 +95,7 @@ last three.
 
 ## Options with no django-storages equivalent
 
-`anonymous`, `skip_unchanged`, `default_content_type`, `multipart_threshold`, `multipart_chunksize`,
+`anonymous`, `conditional_writes`, `skip_unchanged`, `default_content_type`, `multipart_threshold`, `multipart_chunksize`,
 `multipart_concurrency`, `connect_timeout`, `read_timeout`, `write_timeout`, `total_timeout`,
 `max_connections_per_host`, `retry_max_attempts`, `retry_mode`, `http_client_builder` and `http_handler` are set
 through `OPTIONS` only.
@@ -135,7 +135,8 @@ class ImageStorage(S3Storage):
 The content is rewound before and after the call, so an override may read it freely to sniff a type.
 
 Django resolves name collisions *before* this runs, so a name produced here isn't checked against the bucket:
-with `file_overwrite` off, returning the name of an existing object still overwrites it.
+with `file_overwrite` off, returning the name of an existing object still overwrites it. A name returned unchanged is
+also protected from a simultaneous save, see `conditional_writes`.
 
 ## One default to check when migrating
 

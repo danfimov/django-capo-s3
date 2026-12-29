@@ -437,7 +437,12 @@ class FakeS3(BaseHandler, AsyncBaseHandler):
             return label, path
         return first, rest
 
+    def _refuses_overwrite(self, call: S3Call) -> bool:
+        return call.headers.get("if-none-match") == "*" and (call.bucket, call.key) in self.objects
+
     def _put_object(self, call: S3Call) -> Response:
+        if self._refuses_overwrite(call):
+            return self._precondition_failed()
         self._buckets.add(call.bucket)
         # aws-chunked describes how the upload was framed, not the object, so S3 does not store it.
         encodings = [encoding.strip() for encoding in call.headers.get("content-encoding", "").split(",")]
@@ -600,6 +605,8 @@ class FakeS3(BaseHandler, AsyncBaseHandler):
         return Response(status=200, headers={"ETag": f'"{_md5(call.body)}"'})
 
     def _complete_multipart_upload(self, call: S3Call) -> Response:
+        if self._refuses_overwrite(call):
+            return self._precondition_failed()
         upload_id = call.params.get("uploadId", "")
         upload = self._uploads.pop(upload_id, None)
         if upload is None:
@@ -653,6 +660,13 @@ class FakeS3(BaseHandler, AsyncBaseHandler):
             status=404,
             message="The specified key does not exist.",
             resource=f"/{call.bucket}/{call.key}",
+        )
+
+    def _precondition_failed(self) -> Response:
+        return s3_error(
+            "PreconditionFailed",
+            status=412,
+            message="At least one of the pre-conditions you specified did not hold",
         )
 
     def _no_such_upload(self) -> Response:
