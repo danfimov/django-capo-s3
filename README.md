@@ -206,17 +206,6 @@ configure the distribution to forward them to the S3 origin for them to take eff
 storage.url("report.pdf", parameters={"response_content_disposition": 'attachment; filename="report.pdf"'})
 ```
 
-### Copying inside the bucket
-
-```python
-name = storage.copy("tmp/3f2a/video.mp4", "videos/launch.mp4")
-```
-
-S3 copies the object itself, so nothing is downloaded and the size does not matter. The copy keeps the content type,
-metadata and tags of the source; `default_acl` and `object_parameters` such as `storage_class` apply to it as to an
-upload. Like `save()`, it follows `file_overwrite` and returns the name the copy got. Above `multipart_threshold` the
-object is copied in parts, which also needs the `s3:GetObjectTagging` permission on the source.
-
 ### Large uploads and gzip
 
 Uploads switch to a concurrent multipart transfer above `multipart_threshold`; text assets can be stored
@@ -240,6 +229,17 @@ saves as-is, so code that already reads them compressed keeps working after the 
     "gzip": True,                             # compress CSS/JS/JSON/... at rest
 }
 ```
+
+### Copying inside the bucket
+
+```python
+name = storage.copy("tmp/3f2a/video.mp4", "videos/launch.mp4")
+```
+
+S3 copies the object itself, so nothing is downloaded and the size does not matter. The copy keeps the content type,
+metadata and tags of the source; `default_acl` and `object_parameters` such as `storage_class` apply to it as to an
+upload. Like `save()`, it follows `file_overwrite` and returns the name the copy got. Above `multipart_threshold` the
+object is copied in parts, which also needs the `s3:GetObjectTagging` permission on the source.
 
 ### Content types
 
